@@ -73,10 +73,15 @@
         <!-- 右侧：标注操作区 -->
         <el-main>
           <div v-if="currentData" class="annotation-area">
-            <h2>标注区域</h2>
+            <div class="annotation-header">
+              <h2>标注区域</h2>
+              <el-tag :type="getStatusTagType(currentData.annotation_status)" size="large">
+                {{ getStatusText(currentData.annotation_status) }}
+              </el-tag>
+            </div>
 
             <!-- 步骤管理 -->
-            <el-tabs v-model="activeStep" type="card" @tab-change="handleStepChange">
+            <el-tabs v-model="activeStep" type="card" @tab-click="handleTabClick">
               <el-tab-pane
                 v-for="(step, index) in annotation"
                 :key="index"
@@ -94,14 +99,20 @@
                       @remove="removeTool(index, toolIndex)"
                     />
                   </div>
-                  <el-button 
-                    @click="addTool(index)" 
-                    type="primary" 
-                    plain
-                    :disabled="!canAddToolToStep(index)"
-                  >
-                    + 添加工具
-                  </el-button>
+                  
+                  <!-- 添加工具按钮 -->
+                  <div>
+                    <el-button 
+                      @click="addTool(index)" 
+                      type="primary" 
+                      plain
+                      :disabled="!canAddToolToStep(index)"
+                      style="margin-bottom: 12px"
+                    >
+                      + 添加工具
+                    </el-button>
+                  </div>
+                  <!-- 提示信息 -->
                   <div v-if="!canAddToolToStep(index)" class="add-tool-hint">
                     <span v-if="step.tools.some(t => isSpecialTool(t.name))">
                       ℹ️ finish/clarification 必须是最后一步的唯一工具
@@ -110,21 +121,31 @@
                       ℹ️ 最后一步已有 finish/clarification，无法添加更多工具
                     </span>
                   </div>
+                  <div v-if="findSpecialToolStep() !== null && annotation.length > 1" class="add-step-hint">
+                    ℹ️ 已有 finish/clarification 工具，无法添加新步骤
+                  </div>
+                  
+                  <!-- 删除当前步骤按钮 -->
+                  <div>
+                    <el-button 
+                      @click="removeStep" 
+                      type="danger" 
+                      plain
+                      :disabled="annotation.length <= 1"
+                      style="margin-top: 12px"
+                    >
+                      删除当前步骤
+                    </el-button>
+                  </div>
                 </div>
               </el-tab-pane>
+              <!-- 添加步骤的特殊 tab -->
+              <el-tab-pane name="add-step" :disabled="findSpecialToolStep() !== null">
+                <template #label>
+                  <el-icon><Plus /></el-icon>
+                </template>
+              </el-tab-pane>
             </el-tabs>
-
-            <div style="margin-top: 20px">
-              <el-button @click="addStep" :disabled="findSpecialToolStep() !== null">
-                + 添加步骤
-              </el-button>
-              <el-button @click="removeStep" :disabled="annotation.length <= 1">
-                删除当前步骤
-              </el-button>
-              <div v-if="findSpecialToolStep() !== null" class="add-step-hint">
-                ℹ️ 已有 finish/clarification 工具，无法添加新步骤
-              </div>
-            </div>
 
             <!-- 操作按钮 -->
             <div class="action-buttons">
@@ -153,9 +174,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, inject, watch, computed } from 'vue'
+import { ref, onMounted, onUnmounted, inject, watch, computed, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { Plus } from '@element-plus/icons-vue'
 import { dataAPI } from '@/api/data'
 import { annotationAPI } from '@/api/annotation'
 import type { InputData } from '@/types/data'
@@ -300,8 +322,39 @@ function removeStep() {
   }
 }
 
-function handleStepChange() {
-  // 步骤切换逻辑
+// 处理标签点击（包括点击"+"按钮）
+async function handleTabClick(tab: any) {
+  // 如果点击的是"添加步骤"标签
+  if (tab.paneName === 'add-step') {
+    const oldLength = annotation.value.length
+    addStep()
+    // 等待DOM更新后，手动切换到新步骤
+    await nextTick()
+    activeStep.value = String(oldLength)  // 新步骤的索引
+    return
+  }
+}
+
+// 获取状态显示文本
+function getStatusText(status: string): string {
+  const statusMap: Record<string, string> = {
+    unlabeled: '未标注',
+    draft: '草稿',
+    pending: '待审核',
+    annotated: '已标注'
+  }
+  return statusMap[status] || '未知状态'
+}
+
+// 获取状态标签类型
+function getStatusTagType(status: string): 'info' | 'warning' | 'danger' | 'success' | '' {
+  const typeMap: Record<string, 'info' | 'warning' | 'danger' | 'success'> = {
+    unlabeled: 'info',
+    draft: 'warning',
+    pending: 'danger',
+    annotated: 'success'
+  }
+  return typeMap[status] || 'info'
 }
 
 // 验证提交标注的完整性（仅用于提交标注）
@@ -545,6 +598,17 @@ onUnmounted(() => {
 
 .annotation-area {
   padding: 20px;
+}
+
+.annotation-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.annotation-header h2 {
+  margin: 0;
 }
 
 .tools-list {

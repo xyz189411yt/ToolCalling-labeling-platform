@@ -1,6 +1,7 @@
 from bson import ObjectId
 from typing import Optional
 from fastapi import HTTPException
+import re
 
 from ..database import get_collection
 
@@ -27,9 +28,11 @@ class DataService:
             query["annotation_status"] = status
         
         if search:
+            # 转义正则表达式特殊字符，让 +, *, ., : 等符号被当作普通字符
+            escaped_search = re.escape(search)
             query["$or"] = [
-                {"task": {"$regex": search, "$options": "i"}},
-                {"trace_id": {"$regex": search, "$options": "i"}}
+                {"task": {"$regex": escaped_search, "$options": "i"}},
+                {"trace_id": {"$regex": escaped_search, "$options": "i"}}
             ]
         
         # 分页

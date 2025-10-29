@@ -41,7 +41,7 @@ class DatasetService:
                 # 如果是旧格式 List[ToolCalling]，自动转换
                 if "reference_results" in item and item["reference_results"]:
                     # 检查其中的元素是否是list格式的（低置信度数据会将所有rollout结果放到不同list中，此时只需要取第一个即可）
-                    if isinstance(item["reference_results"], list):
+                    if isinstance(item["reference_results"], list) and len(item["reference_results"]) > 0 and isinstance(item["reference_results"][0], list):
                         item["reference_results"] = item["reference_results"][0]
                     reference_results = item["reference_results"]
                     if isinstance(reference_results, list) and len(reference_results) > 0:
