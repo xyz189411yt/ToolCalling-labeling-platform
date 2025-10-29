@@ -40,22 +40,37 @@ class DatasetService:
                 # 统一 reference_results 格式：必须是 List[AnnotationStep]
                 # 如果是旧格式 List[ToolCalling]，自动转换
                 if "reference_results" in item and item["reference_results"]:
-                    # 检查其中的元素是否是list格式的（低置信度数据会将所有rollout结果放到不同list中，此时只需要取第一个即可）
-                    if isinstance(item["reference_results"], list) and len(item["reference_results"]) > 0 and isinstance(item["reference_results"][0], list):
-                        item["reference_results"] = item["reference_results"][0]
-                    reference_results = item["reference_results"]
-                    if isinstance(reference_results, list) and len(reference_results) > 0:
-                        first_item = reference_results[0]
-                        # 检查是否是旧格式（没有 step 字段）
-                        if isinstance(first_item, dict) and "step" not in first_item:
-                            # 转换为 AnnotationStep 格式：每个工具一个步骤
-                            converted = []
-                            for idx, tool_calling in enumerate(reference_results, start=1):
+                    # 取第一个即可
+                    reference_result= item["reference_results"][0]
+                    assert isinstance(reference_result, list), "参考结果格式错误"
+                    converted = []
+                    for index, step in enumerate(reference_result, start=1):
+                        assert isinstance(step, list), "参考结果格式错误"
+                        assert len(step) > 0, "存在空步骤"
+                        if isinstance(step[0], dict):
+                            converted.append({
+                                "step": index,
+                                "tools": step
+                            })
+                        elif isinstance(step[0], str):
+                            assert len(step) == 1, "存在多步"
+                            if step[0].startswith("总结如下"):
                                 converted.append({
-                                    "step": idx,
-                                    "tools": [tool_calling]
+                                    "step": index,
+                                    "tools": [{
+                                        "name": "finish",
+                                        "arguments": {}
+                                    }]
                                 })
-                            item["reference_results"] = converted
+                            else:
+                                converted.append({
+                                    "step": index,
+                                    "tools": [{
+                                        "name": "clarification",
+                                        "arguments": {}
+                                    }]
+                                })
+                    item["reference_results"] = converted
                 if "group_name" in item and item["group_name"] and isinstance(item["group_name"], list):
                     item["group_name"] = ",".join(item["group_name"])
                 
