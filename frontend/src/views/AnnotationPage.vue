@@ -120,27 +120,42 @@
                     <span v-else-if="findSpecialToolStep() === annotation.length - 1">
                       ℹ️ 最后一步已有 finish/clarification，无法添加更多工具
                     </span>
-                  </div>
-                  <div v-if="findSpecialToolStep() !== null && annotation.length > 1" class="add-step-hint">
-                    ℹ️ 已有 finish/clarification 工具，无法添加新步骤
-                  </div>
-                  
-                  <!-- 删除当前步骤按钮 -->
-                  <div>
+                  </div>                  
+                  <!-- 步骤管理按钮组 -->
+                  <div class="step-actions">
+                    <el-button 
+                      @click="insertStep(index, 'before')" 
+                      type="primary" 
+                      plain
+                    >
+                      在此前插入步骤
+                    </el-button>
+                    <el-button 
+                      @click="insertStep(index, 'after')" 
+                      type="primary" 
+                      plain
+                      :disabled="!canInsertAfterStep(index)"
+                    >
+                      在此后插入步骤
+                    </el-button>
                     <el-button 
                       @click="removeStep" 
                       type="danger" 
                       plain
                       :disabled="annotation.length <= 1"
-                      style="margin-top: 12px"
                     >
                       删除当前步骤
                     </el-button>
                   </div>
+                  
+                  <!-- 插入按钮禁用提示 -->
+                  <div v-if="!canInsertAfterStep(index)" class="insert-hint">
+                    ℹ️ 当前步骤有特殊工具（finish/clarification），无法在其后插入步骤
+                  </div>
                 </div>
               </el-tab-pane>
               <!-- 添加步骤的特殊 tab -->
-              <el-tab-pane name="add-step" :disabled="findSpecialToolStep() !== null">
+              <el-tab-pane name="add-step">
                 <template #label>
                   <el-icon><Plus /></el-icon>
                 </template>
@@ -218,20 +233,30 @@ const SPECIAL_TOOLS = {
   }
 }
 
+// ========== 特殊工具相关辅助函数 ==========
+
 // 判断是否是特殊工具
 function isSpecialTool(toolName: string): boolean {
   return toolName === 'finish' || toolName === 'clarification'
 }
 
+// 检查指定步骤是否包含特殊工具
+function stepHasSpecialTool(stepIndex: number): boolean {
+  const currentStep = annotation.value[stepIndex]
+  return currentStep.tools.some(tool => isSpecialTool(tool.name))
+}
+
 // 查找特殊工具在哪个 step
 function findSpecialToolStep(): number | null {
   for (let i = 0; i < annotation.value.length; i++) {
-    if (annotation.value[i].tools.some(tool => isSpecialTool(tool.name))) {
+    if (stepHasSpecialTool(i)) {
       return i
     }
   }
   return null
 }
+
+// ========== 步骤管理相关辅助函数 ==========
 
 // 获取指定 step 的可用工具列表
 function getAvailableToolsForStep(stepIndex: number) {
@@ -257,13 +282,14 @@ function getAvailableToolsForStep(stepIndex: number) {
 
 // 判断是否可以在指定 step 添加工具
 function canAddToolToStep(stepIndex: number): boolean {
-  const currentStep = annotation.value[stepIndex]
-  
   // 如果当前 step 有特殊工具，不能再添加（因为特殊工具必须是唯一的）
-  if (currentStep.tools.some(tool => isSpecialTool(tool.name))) {
-    return false
-  }
-  return true
+  return !stepHasSpecialTool(stepIndex)
+}
+
+// 判断是否可以在指定 step 后插入新步骤
+function canInsertAfterStep(stepIndex: number): boolean {
+  // 如果当前步骤有特殊工具，不能在其后插入（因为特殊工具必须在最后一步）
+  return !stepHasSpecialTool(stepIndex)
 }
 
 async function loadData() {
@@ -304,10 +330,62 @@ function addTool(stepIndex: number) {
   annotation.value[stepIndex].tools.push({ name: '', arguments: {} })
 }
 
-function addStep() {
-  const newStep = annotation.value.length + 1
-  annotation.value.push({ step: newStep, tools: [] })
-  activeStep.value = String(annotation.value.length - 1)
+// 智能添加步骤：确保最后一步始终有特殊工具，且不改变一般工具的位置
+async function addStep() {
+  const lastStepIndex = annotation.value.length - 1
+  const hasSpecialTool = stepHasSpecialTool(lastStepIndex)
+  
+  if (hasSpecialTool) {
+    // 情况1：最后一步有特殊工具
+    // → 复用 insertStep 在最后一步前插入空步骤
+    await insertStep(lastStepIndex, 'before')
+    
+  } else {
+    // 情况2：最后一步无特殊工具（有一般工具或空步骤）
+    // → 添加finish步骤（一个步骤）
+    // → 原有工具的位置不变（重要！一般工具的位置有业务含义）
+    const finishStep: AnnotationStep = { 
+      step: annotation.value.length + 2, 
+      tools: [{ name: 'finish', arguments: {} }] 
+    }
+    annotation.value.push(finishStep)
+    
+    // 重新编号所有步骤
+    annotation.value.forEach((step, index) => {
+      step.step = index + 1
+    })
+  }
+  // 跳转到新的 finish 步骤（倒数第一步）
+  const newStepIndex = annotation.value.length - 1
+  await nextTick()
+  activeStep.value = String(newStepIndex)
+  
+  ElMessage.success('已添加新步骤')
+}
+
+// 通用的插入步骤函数
+async function insertStep(stepIndex: number, position: 'before' | 'after') {
+  // 计算插入位置
+  const insertPosition = position === 'before' ? stepIndex : stepIndex + 1
+  
+  // 创建新的空步骤（临时步骤号，后面会重新编号）
+  const newStep: AnnotationStep = { step: insertPosition + 1, tools: [] }
+  
+  // 插入新步骤
+  annotation.value.splice(insertPosition, 0, newStep)
+  
+  // 重新编号所有步骤
+  annotation.value.forEach((step, index) => {
+    step.step = index + 1
+  })
+  
+  // 自动切换到新插入的步骤
+  await nextTick()
+  activeStep.value = String(insertPosition)
+  
+  // 提示消息
+  const positionText = position === 'before' ? '前' : '后'
+  ElMessage.success(`已在步骤${stepIndex + 1}${positionText}插入新步骤`)
 }
 
 function removeStep() {
@@ -357,13 +435,14 @@ function getStatusTagType(status: string): 'info' | 'warning' | 'danger' | 'succ
   return typeMap[status] || 'info'
 }
 
-// 验证提交标注的完整性（仅用于提交标注）
-function validateAnnotationForSubmit(): { valid: boolean; message: string } {
+// 验证并自动补全标注（仅用于提交标注）
+function validateAndCompleteAnnotation(): { valid: boolean; message: string; autoCompleted: boolean } {
   // 0. 检查是否至少有一个step
   if (annotation.value.length === 0) {
     return {
       valid: false,
-      message: '至少需要一个步骤才能提交标注'
+      message: '至少需要一个步骤才能提交标注',
+      autoCompleted: false
     }
   }
 
@@ -373,14 +452,16 @@ function validateAnnotationForSubmit(): { valid: boolean; message: string } {
     if (currentStep.tools.length === 0) {
       return {
         valid: false,
-        message: `步骤${currentStep.step}没有添加任何工具，请至少添加一个工具`
+        message: `步骤${currentStep.step}没有添加任何工具，请至少添加一个工具`,
+        autoCompleted: false
       }
     }
     for (const tool of currentStep.tools) {
       if (isSpecialTool(tool.name)) {
         return {
           valid: false,
-          message: `步骤${currentStep.step}不能使用特殊工具（finish/clarification），特殊工具只能在最后一个步骤使用`
+          message: `步骤${currentStep.step}不能使用特殊工具（finish/clarification），特殊工具只能在最后一个步骤使用`,
+          autoCompleted: false
         }
       }
     }    
@@ -390,24 +471,40 @@ function validateAnnotationForSubmit(): { valid: boolean; message: string } {
   const lastStep = annotation.value[annotation.value.length - 1]
   const lastStepTools = lastStep.tools
   
-  // 2.1 最后一个step必须有且只有一个工具
-  if (lastStepTools.length !== 1) {
-    return {
-      valid: false,
-      message: `最后一个步骤（步骤${lastStep.step}）必须有且只有一个工具，当前有${lastStepTools.length}个工具`
+  // 2.1 检查最后一步是否有特殊工具
+  const specialTools = lastStepTools.filter(tool => isSpecialTool(tool.name))
+  
+  if (specialTools.length > 0) {
+    // 有特殊工具：检查是否唯一
+    if (lastStepTools.length !== 1) {
+      return {
+        valid: false,
+        message: `最后一个步骤（步骤${lastStep.step}）有特殊工具，但不是唯一工具。特殊工具必须是最后一步的唯一工具，请删除其他工具或将特殊工具单独放在一步`,
+        autoCompleted: false
+      }
+    }
+    // 特殊工具是唯一的，验证通过
+    return { valid: true, message: '', autoCompleted: false }
+    
+  } else {
+    // 没有特殊工具：自动添加 finish 步骤
+    const finishStep: AnnotationStep = {
+      step: annotation.value.length + 1,
+      tools: [{ name: 'finish', arguments: {} }]
+    }
+    annotation.value.push(finishStep)
+    
+    // 重新编号
+    annotation.value.forEach((step, index) => {
+      step.step = index + 1
+    })
+    
+    return { 
+      valid: true, 
+      message: '', 
+      autoCompleted: true 
     }
   }
-  
-  // 2.2 这个工具必须是特殊工具
-  const lastTool = lastStepTools[0]
-  if (!isSpecialTool(lastTool.name)) {
-    return {
-      valid: false,
-      message: `最后一个步骤（步骤${lastStep.step}）必须使用特殊工具（finish 或 clarification），当前使用的是：${lastTool.name}`
-    }
-  }
-  
-  return { valid: true, message: '' }
 }
 
 async function saveDraft() {
@@ -415,21 +512,22 @@ async function saveDraft() {
 }
 
 async function submitAnnotation() {
-  // 提交标注前，先进行完整性验证
-  const validation = validateAnnotationForSubmit()
+  // 提交标注前，先进行完整性验证并自动补全
+  const validation = validateAndCompleteAnnotation()
   if (!validation.valid) {
     ElMessage.warning(validation.message)
     return
   }
   
-  await saveAnnotationWithStatus('annotated')
+  // 保存标注
+  await saveAnnotationWithStatus('annotated', validation.autoCompleted)
 }
 
 async function submitPending() {
   await saveAnnotationWithStatus('pending')
 }
 
-async function saveAnnotationWithStatus(status: 'draft' | 'annotated' | 'pending') {
+async function saveAnnotationWithStatus(status: 'draft' | 'annotated' | 'pending', autoCompleted: boolean = false) {
   if (!annotator.value) {
     ElMessage.warning('请输入标注人员姓名')
     return
@@ -454,8 +552,16 @@ async function saveAnnotationWithStatus(status: 'draft' | 'annotated' | 'pending
       annotator: annotator.value
     })
     
-    const statusText = status === 'draft' ? '草稿保存成功' : 
-                       status === 'pending' ? '已标记为待审核' : '标注提交成功'
+    // 根据状态和是否自动补全显示不同消息
+    let statusText = ''
+    if (status === 'draft') {
+      statusText = '草稿保存成功'
+    } else if (status === 'pending') {
+      statusText = '已标记为待审核'
+    } else {
+      // status === 'annotated'
+      statusText = autoCompleted ? '标注提交成功，已自动添加默认 finish 工具' : '标注提交成功'
+    }
     ElMessage.success(statusText)
     
     // 如果是提交，跳转到下一条或返回列表
@@ -664,6 +770,25 @@ onUnmounted(() => {
 .add-step-hint {
   margin-top: 10px;
   display: inline-block;
+}
+
+.step-actions {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid #eee;
+  display: flex;
+  gap: 12px;
+}
+
+.insert-hint {
+  margin-top: 12px;
+  padding: 8px 12px;
+  background: #fff3e0;
+  border-left: 4px solid #ff9800;
+  border-radius: 4px;
+  font-size: 13px;
+  color: #666;
+  line-height: 1.5;
 }
 </style>
 
