@@ -13,13 +13,16 @@
 
       <el-main>
         <div class="filter-bar">
-          <el-radio-group v-model="statusFilter" @change="loadData">
-            <el-radio-button label="all">全部</el-radio-button>
-            <el-radio-button label="unlabeled">未标注</el-radio-button>
-            <el-radio-button label="draft">未完成</el-radio-button>
-            <el-radio-button label="pending">待审核</el-radio-button>
-            <el-radio-button label="annotated">已标注</el-radio-button>
-          </el-radio-group>
+          <div style="display: flex; gap: 12px; align-items: center;">
+            <el-radio-group v-model="statusFilter" @change="loadData">
+              <el-radio-button label="all">全部</el-radio-button>
+              <el-radio-button label="unlabeled">未标注</el-radio-button>
+              <el-radio-button label="draft">未完成</el-radio-button>
+              <el-radio-button label="pending">待审核</el-radio-button>
+              <el-radio-button label="annotated">已标注</el-radio-button>
+            </el-radio-group>
+            <el-button @click="resetFilters" type="info" plain>重置筛选</el-button>
+          </div>
           <el-input
             v-model="searchText"
             placeholder="搜索 trace_id 或任务描述"
@@ -108,7 +111,7 @@ function getIndex(index: number) {
   return (currentPage.value - 1) * pageSize.value + index + 1
 }
 
-function getStatusType(status: string) {
+function getStatusType(_status: string) {
   // 对于自定义颜色的状态，返回空字符串（不使用 element-plus 预设类型）
   return ''
 }
@@ -138,7 +141,16 @@ function formatDate(dateStr: string) {
 }
 
 function goToAnnotate(row: DataListItem) {
-  router.push(`/datasets/${datasetId}/data/${row.id}/annotate`)
+  // 跳转时携带筛选条件，以便在标注页面的上一条/下一条功能中保持筛选
+  router.push({
+    path: `/datasets/${datasetId}/data/${row.id}/annotate`,
+    query: {
+      status: statusFilter.value,
+      search: searchText.value || undefined,
+      page: String(currentPage.value),
+      pageSize: String(pageSize.value)
+    }
+  })
 }
 
 async function loadData() {
@@ -160,6 +172,20 @@ async function loadData() {
   }
 }
 
+function resetFilters() {
+  // 重置所有筛选条件
+  statusFilter.value = 'all'
+  searchText.value = ''
+  currentPage.value = 1
+  pageSize.value = 20
+  
+  // 清除 URL query 参数
+  router.replace({ query: {} })
+  
+  // 重新加载数据
+  loadData()
+}
+
 async function exportData() {
   try {
     const data = await datasetAPI.export(datasetId)
@@ -176,6 +202,20 @@ async function exportData() {
 }
 
 onMounted(() => {
+  // 从 URL query 恢复筛选条件（从标注页面返回时）
+  if (route.query.status) {
+    statusFilter.value = route.query.status as string
+  }
+  if (route.query.search) {
+    searchText.value = route.query.search as string
+  }
+  if (route.query.page) {
+    currentPage.value = Number(route.query.page)
+  }
+  if (route.query.pageSize) {
+    pageSize.value = Number(route.query.pageSize)
+  }
+  
   loadData()
 })
 </script>

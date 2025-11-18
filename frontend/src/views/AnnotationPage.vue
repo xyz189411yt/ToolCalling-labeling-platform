@@ -6,7 +6,7 @@
         <div class="header-content">
           <el-breadcrumb separator="/">
             <el-breadcrumb-item :to="{ path: '/datasets' }">数据集列表</el-breadcrumb-item>
-            <el-breadcrumb-item :to="{ path: `/datasets/${datasetId}/data` }">
+            <el-breadcrumb-item :to="{ path: `/datasets/${datasetId}/data`, query: route.query }">
               数据列表
             </el-breadcrumb-item>
             <el-breadcrumb-item>标注</el-breadcrumb-item>
@@ -210,6 +210,10 @@ const router = useRouter()
 const datasetId = computed(() => route.params.datasetId as string)
 const dataId = computed(() => route.params.dataId as string)
 
+// 从 URL query 读取筛选条件（用于上一条/下一条功能）
+const filterStatus = computed(() => route.query.status as string || 'all')
+const filterSearch = computed(() => route.query.search as string || '')
+
 const loading = ref(false)
 const saving = ref(false)
 const currentData = ref<InputData | null>(null)
@@ -307,8 +311,13 @@ async function loadData() {
       annotation.value = [{ step: 1, tools: [] }]
     }
 
-    // 加载相邻数据ID
-    const neighbors = await dataAPI.getNeighbors(datasetId.value, dataId.value)
+    // 加载相邻数据ID（传递筛选条件，确保上一条/下一条在筛选结果内）
+    const neighbors = await dataAPI.getNeighbors(
+      datasetId.value, 
+      dataId.value,
+      filterStatus.value,
+      filterSearch.value
+    )
     prevId.value = neighbors.prev_id
     nextId.value = neighbors.next_id
   } catch (error) {
@@ -567,9 +576,17 @@ async function saveAnnotationWithStatus(status: 'draft' | 'annotated' | 'pending
     // 如果是提交，跳转到下一条或返回列表
     if (status !== 'draft') {
       if (nextId.value) {
-        router.push(`/datasets/${datasetId.value}/data/${nextId.value}/annotate`)
+        // 跳转到下一条时保留筛选条件
+        router.push({
+          path: `/datasets/${datasetId.value}/data/${nextId.value}/annotate`,
+          query: route.query
+        })
       } else {
-        router.push(`/datasets/${datasetId.value}/data`)
+        // 返回列表时保留筛选条件
+        router.push({
+          path: `/datasets/${datasetId.value}/data`,
+          query: route.query
+        })
       }
     }
   } catch (error) {
@@ -586,13 +603,21 @@ function resetAnnotation() {
 
 function goToPrev() {
   if (prevId.value) {
-    router.push(`/datasets/${datasetId.value}/data/${prevId.value}/annotate`)
+    // 跳转时保留筛选条件
+    router.push({
+      path: `/datasets/${datasetId.value}/data/${prevId.value}/annotate`,
+      query: route.query
+    })
   }
 }
 
 function goToNext() {
   if (nextId.value) {
-    router.push(`/datasets/${datasetId.value}/data/${nextId.value}/annotate`)
+    // 跳转时保留筛选条件
+    router.push({
+      path: `/datasets/${datasetId.value}/data/${nextId.value}/annotate`,
+      query: route.query
+    })
   }
 }
 

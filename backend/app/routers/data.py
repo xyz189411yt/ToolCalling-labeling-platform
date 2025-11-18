@@ -35,8 +35,16 @@ async def get_data_detail(dataset_id: str, data_id: str):
 
 
 @router.get("/datasets/{dataset_id}/data/{data_id}/neighbors")
-async def get_neighbors(dataset_id: str, data_id: str):
-    """获取相邻数据ID（用于上一条/下一条）"""
-    neighbors = await DataService.get_neighbor_ids(dataset_id, data_id)
+async def get_neighbors(
+    dataset_id: str, 
+    data_id: str,
+    status: str = "all",
+    search: Optional[str] = None
+):
+    """
+    获取相邻数据ID（用于上一条/下一条）
+    支持筛选条件，确保上一条/下一条在筛选结果内
+    """
+    neighbors = await DataService.get_neighbor_ids(dataset_id, data_id, status, search)
     return neighbors
 

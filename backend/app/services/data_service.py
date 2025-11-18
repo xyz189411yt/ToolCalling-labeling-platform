@@ -102,33 +102,50 @@ class DataService:
         return data
     
     @staticmethod
-    async def get_neighbor_ids(dataset_id: str, data_id: str):
+    async def get_neighbor_ids(dataset_id: str, data_id: str, status: str = "all", search: Optional[str] = None):
         """
-        获取上一条和下一条数据的ID
+        获取上一条和下一条数据的ID（支持筛选条件）
         
         注意：数据列表按 _id 降序排列（最新导入的在前）
         - 上一条：_id 更大（更晚导入的数据，列表中的上面）
         - 下一条：_id 更小（更早导入的数据，列表中的下面）
+        
+        Args:
+            dataset_id: 数据集ID
+            data_id: 当前数据ID
+            status: 标注状态筛选（all, unlabeled, draft, pending, annotated）
+            search: 搜索关键词（在 task 和 trace_id 中搜索）
         """
         data_col = get_collection("data")
         
         current_id = ObjectId(data_id)
         
+        # 构建基础查询条件（与列表页筛选逻辑一致）
+        base_query = {"dataset_id": ObjectId(dataset_id)}
+        
+        # 添加状态筛选
+        if status != "all":
+            base_query["annotation_status"] = status
+        
+        # 添加搜索条件
+        if search:
+            escaped_search = re.escape(search)
+            base_query["$or"] = [
+                {"task": {"$regex": escaped_search, "$options": "i"}},
+                {"trace_id": {"$regex": escaped_search, "$options": "i"}}
+            ]
+        
         # 查找上一条（_id > current，更晚导入的数据，列表中当前数据的上面）
+        prev_query = {**base_query, "_id": {"$gt": current_id}}
         prev = await data_col.find_one(
-            {
-                "dataset_id": ObjectId(dataset_id),
-                "_id": {"$gt": current_id}
-            },
+            prev_query,
             sort=[("_id", 1)]  # 升序，找最接近的（最小的大于当前的）
         )
         
         # 查找下一条（_id < current，更早导入的数据，列表中当前数据的下面）
+        next_query = {**base_query, "_id": {"$lt": current_id}}
         next_doc = await data_col.find_one(
-            {
-                "dataset_id": ObjectId(dataset_id),
-                "_id": {"$lt": current_id}
-            },
+            next_query,
             sort=[("_id", -1)]  # 降序，找最接近的（最大的小于当前的）
         )
         
