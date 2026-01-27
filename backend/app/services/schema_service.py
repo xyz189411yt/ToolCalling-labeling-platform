@@ -44,9 +44,10 @@ class SchemaService:
             if key in tool_param_names:
                 merged[key] = value
         
-        # 2. 添加用户标注的参数（会覆盖default_args中的同名参数）
+        # 2. 添加用户标注的参数（只添加工具定义中存在的参数，过滤掉幻觉参数）
         for key, value in user_args.items():
-            merged[key] = value
+            if key in tool_param_names:
+                merged[key] = value
         
         return merged
     
